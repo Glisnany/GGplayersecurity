@@ -13,7 +13,6 @@
 </head>
 <body>
     <div id="app-container">
-        <!-- TELA DE LOGIN -->
         <div id="login-screen" class="screen active">
             <div class="login-box">
                 <img src="assets/logo_gg.png" alt="Logo" class="logo-large">
@@ -38,7 +37,6 @@
             </div>
         </div>
 
-        <!-- DASHBOARD PRINCIPAL -->
         <div id="main-screen" class="screen main-layout">
             <header class="topbar">
                 <div class="topbar-left">
@@ -81,7 +79,6 @@
             </div>
         </div>
 
-        <!-- DETALHES VOD -->
         <div id="details-screen" class="screen overlay-screen">
             <div class="details-container">
                 <button class="btn-close-overlay" id="btn-close-details">✕</button>
@@ -104,7 +101,6 @@
             </div>
         </div>
 
-        <!-- PLAYER EM TELA CHEIA NATIVO -->
         <div id="player-screen" class="screen overlay-screen bg-black">
             <div class="player-controls-floating">
                 <button class="player-btn" id="btn-close-player">← Voltar</button>
@@ -230,15 +226,16 @@ https://vjs.zencdn.net/v/oceans.mp4`;
                     const isMp4 = lowerUrl.endsWith('.mp4') || lowerUrl.includes('.mp4?');
                     const isHls = lowerUrl.includes('.m3u8');
                     const bucket = isMp4 ? 'movies' : 'live';
-                    const catId = `${bucket}_${groupName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+                    const catId = `${bucket}_${currentMeta.groupName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
 
                     if (!catMap[bucket].has(catId)) {
-                        catMap[bucket].set(catId, { category_id: catId, category_name: groupName });
+                        catMap[bucket].set(catId, { category_id: catId, category_name: currentMeta.groupName });
                     }
 
                     const item = {
                         id: `test_${idx++}`,
                         name: currentMeta.title,
+                        groupName: currentMeta.groupName,
                         logo: currentMeta.logo,
                         type: bucket,
                         stream_type: isHls ? 'hls' : 'vod',
@@ -273,11 +270,15 @@ https://vjs.zencdn.net/v/oceans.mp4`;
 
             let m3uText = TEST_M3U_CONTENT;
             try {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 3000);
                 const res = await fetch('/api/store-login', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ usuario: STORE_TEST_USER, senha: '' })
+                    body: JSON.stringify({ usuario: STORE_TEST_USER, senha: '' }),
+                    signal: controller.signal
                 });
+                clearTimeout(timer);
                 if (res.ok) {
                     const data = await res.json();
                     if (data && data.m3u) m3uText = data.m3u;
@@ -363,11 +364,16 @@ https://vjs.zencdn.net/v/oceans.mp4`;
                 DOM.loginSpinner.style.display = 'inline-block';
                 DOM.btnLogin.disabled = true;
                 DOM.loginError.innerText = 'Carregando lista de teste...';
-                await loadTestModeDashboard();
-                DOM.loginError.innerText = '';
-                DOM.loginText.style.display = 'inline-block';
-                DOM.loginSpinner.style.display = 'none';
-                DOM.btnLogin.disabled = false;
+                try {
+                    await loadTestModeDashboard();
+                    DOM.loginError.innerText = '';
+                } catch (e) {
+                    DOM.loginError.innerText = 'Erro ao carregar lista de teste.';
+                } finally {
+                    DOM.loginText.style.display = 'inline-block';
+                    DOM.loginSpinner.style.display = 'none';
+                    DOM.btnLogin.disabled = false;
+                }
                 return;
             }
 
@@ -565,7 +571,9 @@ https://vjs.zencdn.net/v/oceans.mp4`;
 
             if (appState.isTestMode) {
                 const source = appState.allStreams[type] || [];
-                const items = catId ? source.filter(s => `${type}_${s.groupName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}` === catId) : source;
+                const items = catId
+                    ? source.filter(s => `${type}_${(s.groupName || 'Teste').toLowerCase().replace(/[^a-z0-9]+/g, '_')}` === catId)
+                    : source;
                 appState.streams[type] = items;
                 if (type === 'live') {
                     appState.isShowingCategories = false;
@@ -910,8 +918,8 @@ https://vjs.zencdn.net/v/oceans.mp4`;
         if (savedCreds) {
             try {
                 appState.credentials = JSON.parse(savedCreds);
-                DOM.userInput.value = appState.credentials.user;
-                DOM.passInput.value = appState.credentials.pass;
+                DOM.userInput.value = appState.credentials.user || '';
+                DOM.passInput.value = appState.credentials.pass || '';
                 executarLogin();
             } catch(e) {
                 showScreen('login-screen');
