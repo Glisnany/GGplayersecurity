@@ -25,7 +25,7 @@
                     </div>
                     <div class="input-group">
                         <label>Senha</label>
-                        <input type="password" id="pass-input" required autocomplete="off">
+                        <input type="password" id="pass-input" autocomplete="off">
                     </div>
                     
                     <div id="login-error" class="error-msg"></div>
@@ -130,6 +130,21 @@
             "http://crcns.com:80"
         ];
 
+        const STORE_TEST_USER = 'gg-store';
+        const TEST_M3U_CONTENT = `#EXTM3U
+
+#EXTINF:-1 tvg-id="big_buck_bunny" tvg-name="Big Buck Bunny" group-title="Filmes de Teste", Big Buck Bunny (HLS)
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+
+#EXTINF:-1 tvg-id="tears_of_steel" tvg-name="Tears of Steel" group-title="Filmes de Teste", Tears of Steel (HLS)
+https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8
+
+#EXTINF:-1 tvg-id="apple_bipbop" tvg-name="Apple Test HLS" group-title="Testes de Transmissão", Apple Advanced Stream (BipBop)
+https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8
+
+#EXTINF:-1 tvg-id="oceans_mp4" tvg-name="Oceans Video" group-title="Vídeos MP4", VideoJS Oceans Demo (MP4)
+https://vjs.zencdn.net/v/oceans.mp4`;
+
         const DOM = {
             screens: document.querySelectorAll('.screen'),
             userInput: document.getElementById('user-input'),
@@ -169,6 +184,7 @@
         };
 
         let appState = {
+            isTestMode: false,
             credentials: null,
             currentTab: 'live',
             currentCategory: null,
@@ -186,10 +202,110 @@
 
         function formatMediaUrl(url) {
             if (!url) return '';
+            if (url.startsWith('/proxy?url=')) return url;
             return `/proxy?url=${encodeURIComponent(url)}`;
         }
 
+        function parseM3uPlaylist(m3uText) {
+            const lines = m3uText.split(/\r?\n/);
+            const live = [];
+            const movies = [];
+            const catMap = { live: new Map(), movies: new Map() };
+            let currentMeta = null;
+            let idx = 1;
+
+            for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line) continue;
+
+                if (line.startsWith('#EXTINF:')) {
+                    const commaIdx = line.lastIndexOf(',');
+                    const title = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : `Item ${idx}`;
+                    const groupMatch = line.match(/group-title="([^"]*)"/i);
+                    const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+                    const groupName = (groupMatch && groupMatch[1]) ? groupMatch[1].trim() : 'Teste';
+                    currentMeta = { title, groupName, logo: logoMatch ? logoMatch[1] : '' };
+                } else if (!line.startsWith('#') && currentMeta) {
+                    const lowerUrl = line.toLowerCase();
+                    const isMp4 = lowerUrl.endsWith('.mp4') || lowerUrl.includes('.mp4?');
+                    const isHls = lowerUrl.includes('.m3u8');
+                    const bucket = isMp4 ? 'movies' : 'live';
+                    const catId = `${bucket}_${groupName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+
+                    if (!catMap[bucket].has(catId)) {
+                        catMap[bucket].set(catId, { category_id: catId, category_name: groupName });
+                    }
+
+                    const item = {
+                        id: `test_${idx++}`,
+                        name: currentMeta.title,
+                        logo: currentMeta.logo,
+                        type: bucket,
+                        stream_type: isHls ? 'hls' : 'vod',
+                        container_extension: isMp4 ? 'mp4' : 'm3u8',
+                        directUrl: line,
+                        isHls: isHls || !isMp4
+                    };
+
+                    if (bucket === 'movies') movies.push(item);
+                    else live.push(item);
+
+                    currentMeta = null;
+                }
+            }
+
+            return {
+                live,
+                movies,
+                series: [],
+                categories: {
+                    live: Array.from(catMap.live.values()),
+                    movies: Array.from(catMap.movies.values()),
+                    series: []
+                }
+            };
+        }
+
+        async function loadTestModeDashboard() {
+            appState.isTestMode = true;
+            appState.credentials = { dns: 'test-mode', user: STORE_TEST_USER, pass: '' };
+            localStorage.setItem('gg_credentials', JSON.stringify(appState.credentials));
+
+            let m3uText = TEST_M3U_CONTENT;
+            try {
+                const res = await fetch('/api/store-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ usuario: STORE_TEST_USER, senha: '' })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.m3u) m3uText = data.m3u;
+                }
+            } catch (e) {}
+
+            const parsed = parseM3uPlaylist(m3uText);
+            appState.categories = parsed.categories;
+            appState.allStreams = { live: parsed.live, movies: parsed.movies, series: parsed.series };
+            appState.streams = { live: parsed.live, movies: parsed.movies, series: parsed.series };
+
+            DOM.expireDate.innerText = 'Modo Teste';
+            showScreen('main-screen');
+            switchTab('live');
+        }
+
         async function fetchApi(action, params = {}) {
+            if (appState.isTestMode) {
+                if (action === 'get_live_streams') return appState.allStreams.live || [];
+                if (action === 'get_vod_streams') return appState.allStreams.movies || [];
+                if (action === 'get_series') return [];
+                if (action === 'get_vod_info') {
+                    const item = (appState.allStreams.movies || []).find(m => m.id == params.vod_id);
+                    return { info: { plot: 'Item da lista de teste M3U.', year: 'Teste', rating: '' }, movie_data: { container_extension: item?.container_extension || 'mp4' } };
+                }
+                return [];
+            }
+
             if (!appState.credentials) return null;
             const { dns, user, pass } = appState.credentials;
             let targetUrl = `${dns}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`;
@@ -242,6 +358,19 @@
             const user = DOM.userInput.value.trim();
             const pass = DOM.passInput.value.trim();
 
+            if (user === STORE_TEST_USER && pass === '') {
+                DOM.loginText.style.display = 'none';
+                DOM.loginSpinner.style.display = 'inline-block';
+                DOM.btnLogin.disabled = true;
+                DOM.loginError.innerText = 'Carregando lista de teste...';
+                await loadTestModeDashboard();
+                DOM.loginError.innerText = '';
+                DOM.loginText.style.display = 'inline-block';
+                DOM.loginSpinner.style.display = 'none';
+                DOM.btnLogin.disabled = false;
+                return;
+            }
+
             if (!user || !pass) {
                 DOM.loginError.innerText = 'Preencha o usuário e a senha.';
                 return;
@@ -265,6 +394,7 @@
 
                     const data = await res.json();
                     if (data && data.user_info && data.user_info.auth === 1) {
+                        appState.isTestMode = false;
                         appState.credentials = { dns: cleanDns, user, pass };
                         localStorage.setItem('gg_credentials', JSON.stringify(appState.credentials));
                         DOM.loginError.innerText = '';
@@ -433,6 +563,19 @@
                 return;
             }
 
+            if (appState.isTestMode) {
+                const source = appState.allStreams[type] || [];
+                const items = catId ? source.filter(s => `${type}_${s.groupName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}` === catId) : source;
+                appState.streams[type] = items;
+                if (type === 'live') {
+                    appState.isShowingCategories = false;
+                    renderChannelsList(items);
+                } else {
+                    renderGrid(items);
+                }
+                return;
+            }
+
             if (type !== 'live') DOM.contentGrid.innerHTML = '<div style="width:100%;text-align:center;padding:20px;">Carregando itens...</div>';
             else DOM.categoriesList.innerHTML = '<li class="category-item">Carregando itens...</li>';
 
@@ -503,6 +646,9 @@
         }
 
         function getStreamUrl(item, extension = '') {
+            if (item.directUrl) {
+                return formatMediaUrl(item.directUrl);
+            }
             const { dns, user, pass } = appState.credentials;
             let url = '';
             if (item.type === 'live') {
@@ -517,7 +663,6 @@
             return formatMediaUrl(url);
         }
 
-        // MOTOR REPRODUTOR: DIFERENCIAÇÃO LIVE (HLS) E VOD PROGRESSIVO (HTML5 NATIVO)
         function loadVideo(videoEl, url, isHls, hlsObjKey) {
             if (appState[hlsObjKey]) {
                 appState[hlsObjKey].destroy();
@@ -527,7 +672,6 @@
             videoEl.pause();
             videoEl.onerror = null;
 
-            // Transmissão Ao Vivo (.m3u8) via HLS.js
             if (isHls && typeof Hls !== 'undefined' && Hls.isSupported()) {
                 const hls = new Hls({
                     enableWorker: true,
@@ -577,7 +721,6 @@
 
                 appState[hlsObjKey] = hls;
             } else {
-                // VOD (Filmes e Séries): carregamento nativo com HTTP Range / Seek imediato
                 videoEl.src = url;
                 videoEl.load();
                 videoEl.play().catch(() => {
@@ -593,7 +736,8 @@
             DOM.btnFullscreen.onclick = () => openFullscreenPlayer(item);
             DOM.miniPlayer.muted = true;
             const url = getStreamUrl(item);
-            loadVideo(DOM.miniPlayer, url, true, 'hlsMini');
+            const isHls = item.isHls !== undefined ? item.isHls : true;
+            loadVideo(DOM.miniPlayer, url, isHls, 'hlsMini');
         }
 
         function stopMiniPlayer() {
@@ -632,9 +776,9 @@
             DOM.playerScreen.classList.add('active');
             DOM.mainPlayer.muted = false;
 
-            const isLive = item.type === 'live';
+            const isHls = item.isHls !== undefined ? item.isHls : (item.type === 'live');
             const url = getStreamUrl(item, extension);
-            loadVideo(DOM.mainPlayer, url, isLive, 'hlsMain');
+            loadVideo(DOM.mainPlayer, url, isHls, 'hlsMain');
 
             setTimeout(() => {
                 triggerNativeFullscreen(DOM.playerScreen);
@@ -645,11 +789,9 @@
             triggerNativeFullscreen(DOM.playerScreen);
         });
 
-        // FECHAMENTO LIMPO E RESTAURAÇÃO EXATA DE ESTADO
         DOM.btnClosePlayer.addEventListener('click', () => {
             exitNativeFullscreen();
 
-            // Salva progresso se for VOD
             if (appState.currentPlayback && (appState.currentPlayback.type === 'movies' || appState.currentPlayback.type === 'series')) {
                 if (DOM.mainPlayer.duration > 0) {
                     const percent = (DOM.mainPlayer.currentTime / DOM.mainPlayer.duration) * 100;
