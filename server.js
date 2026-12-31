@@ -28,11 +28,15 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.disable('etag');
 
-app.get('/msx/start.json', (req, res) => {
+function sendMsxJson(res, payload) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.json({
+    return res.status(200).send(JSON.stringify(payload));
+}
+
+app.get('/msx/start.json', (req, res) => {
+    return sendMsxJson(res, {
         name: 'GG Player',
         version: '1.0.0',
         parameter: 'menu:https://gg-stream-proxy.onrender.com/msx/menu.json'
@@ -40,23 +44,20 @@ app.get('/msx/start.json', (req, res) => {
 });
 
 app.get('/msx/menu.json', (req, res) => {
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.json({
+    return sendMsxJson(res, {
         name: 'GG Player',
         headline: 'GG Player',
         version: '1.0.0',
-        items: [
+        menu: [
             {
-                title: 'Abrir GG Player',
+                label: 'Abrir GG Player',
                 action: 'link:https://gg-stream-proxy.onrender.com/'
             }
         ]
     });
 });
 
-app.use(express.static(__dirname));
+app.use(express.static(__dirname, { index: false }));
 
 function handleStoreAuth(req, res) {
     const rawUser = (req.body?.usuario ?? req.body?.username ?? req.query?.usuario ?? req.query?.username ?? '').toString().trim();
@@ -186,7 +187,14 @@ app.get('/proxy', async (req, res) => {
     }
 });
 
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'index.html'));
+});
+
 app.use((req, res) => {
+    if (req.path.startsWith('/msx/')) {
+        return res.status(404).json({ error: 'MSX endpoint not found' });
+    }
     res.sendFile(path.join(__dirname, 'index.html'));
 });
 
