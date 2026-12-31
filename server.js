@@ -28,6 +28,34 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.disable('etag');
 
+app.get('/msx/start.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.json({
+        name: 'GG Player',
+        version: '1.0.0',
+        parameter: 'menu:https://gg-stream-proxy.onrender.com/msx/menu.json'
+    });
+});
+
+app.get('/msx/menu.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.json({
+        name: 'GG Player',
+        headline: 'GG Player',
+        version: '1.0.0',
+        items: [
+            {
+                title: 'Abrir GG Player',
+                action: 'link:https://gg-stream-proxy.onrender.com/'
+            }
+        ]
+    });
+});
+
 app.use(express.static(__dirname));
 
 function handleStoreAuth(req, res) {
@@ -158,33 +186,7 @@ app.get('/proxy', async (req, res) => {
     }
 });
 
-app.get('/msx/start.json', (req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.json({
-        name: 'GG Player',
-        version: '1.0.0',
-        parameter: 'menu:https://gg-stream-proxy.onrender.com/msx/menu.json'
-    });
-});
-
-app.get('/msx/menu.json', (req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.json({
-        name: 'GG Player',
-        headline: 'GG Player',
-        version: '1.0.0',
-        items: [
-            {
-                title: 'Abrir GG Player',
-                action: 'link:https://gg-stream-proxy.onrender.com/'
-            }
-        ]
-    });
-});
-
-app.get('*', (req, res) => {
+app.use((req, res) => {
     res.sendFile(path.join(__dirname, 'index.html'));
 });
 
