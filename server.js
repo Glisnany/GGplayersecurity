@@ -164,7 +164,23 @@ app.get('/msx/start.json', (req, res) => {
     return res.json({
         name: 'GG Player',
         version: '1.0.0',
-        parameter: 'link:https://glisnany.github.io/gg-player-web/'
+        parameter: 'menu:https://gg-stream-proxy.onrender.com/msx/menu.json'
+    });
+});
+
+app.get('/msx/menu.json', (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.json({
+        name: 'GG Player',
+        headline: 'GG Player',
+        version: '1.0.0',
+        items: [
+            {
+                title: 'Abrir GG Player',
+                action: 'link:https://gg-stream-proxy.onrender.com/'
+            }
+        ]
     });
 });
 
